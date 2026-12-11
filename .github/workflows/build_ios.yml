@@ -1,0 +1,64 @@
+name: Build Native iPadOS (.ipa)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack source bundle if present
+        run: |
+          if [ -f SteinwayModelPiano_iOS_Source.zip ]; then
+            unzip -qo SteinwayModelPiano_iOS_Source.zip
+          fi
+          ls -lh coopiano/CMakeLists.txt presets/steinway_model.json presets/steinway_soundboard_ir.wav presets/concert_hall_ir.wav
+
+      - name: Configure CMake for iOS / iPadOS (ARM64 NEON)
+        run: |
+          cmake -S coopiano -B build_ios -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="" \
+            -DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=""
+
+      - name: Build SteinwayModelPiano.app (Release, ARM64)
+        run: |
+          cmake --build build_ios --config Release --target SteinwayModelPiano -- \
+            -sdk iphoneos \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package SteinwayModelPiano-iOS.ipa & verify bundled presets
+        run: |
+          APP_PATH=$(find build_ios -name "SteinwayModelPiano.app" -type d | head -n 1)
+          echo "Found app bundle: $APP_PATH"
+          test -d "$APP_PATH"
+          mkdir -p "$APP_PATH/presets"
+          cp -f presets/steinway_model.json "$APP_PATH/presets/"
+          cp -f presets/steinway_soundboard_ir.wav "$APP_PATH/presets/"
+          cp -f presets/concert_hall_ir.wav "$APP_PATH/presets/"
+          ls -lh "$APP_PATH/presets/"
+
+          mkdir -p ipa_stage/Payload
+          cp -R "$APP_PATH" ipa_stage/Payload/
+          cd ipa_stage
+          zip -qry ../SteinwayModelPiano-iOS.ipa Payload
+          cd ..
+          ls -lh SteinwayModelPiano-iOS.ipa
+
+      - name: Upload SteinwayModelPiano-iOS.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SteinwayModelPiano-iOS-ipa
+          path: SteinwayModelPiano-iOS.ipa
+          retention-days: 30
