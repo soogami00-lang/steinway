@@ -7,19 +7,21 @@ on:
 
 jobs:
   build-ios-ipa:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Unpack source bundle if present
         run: |
-          if [ -f SteinwayModelPiano_iOS_Source.zip ]; then
+          if [ -f ClassicalConcertGrand_iOS_Source.zip ]; then
+            unzip -qo ClassicalConcertGrand_iOS_Source.zip
+          elif [ -f SteinwayModelPiano_iOS_Source.zip ]; then
             unzip -qo SteinwayModelPiano_iOS_Source.zip
           fi
-          ls -lh coopiano/CMakeLists.txt presets/steinway_model.json presets/steinway_soundboard_ir.wav presets/concert_hall_ir.wav
+          ls -lh coopiano/CMakeLists.txt coopiano/src/GpuHandEngine.h coopiano/src/HandMeshData.h presets/classical_concert_grand.json presets/steinway_soundboard_ir.wav presets/concert_hall_ir.wav
 
-      - name: Configure CMake for iOS / iPadOS (ARM64 NEON)
+      - name: Configure CMake for iOS / iPadOS (ARM64 NEON + OpenGL ES 3.0)
         run: |
           cmake -S coopiano -B build_ios -G Xcode \
             -DCMAKE_SYSTEM_NAME=iOS \
@@ -30,7 +32,7 @@ jobs:
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY="" \
             -DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=""
 
-      - name: Build SteinwayModelPiano.app (Release, ARM64)
+      - name: Build Classical Concert Grand.app (Release, ARM64)
         run: |
           cmake --build build_ios --config Release --target SteinwayModelPiano -- \
             -sdk iphoneos \
@@ -38,13 +40,19 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Package SteinwayModelPiano-iOS.ipa & verify bundled presets
+      - name: Package ClassicalConcertGrand-iOS.ipa & verify bundled presets
         run: |
-          APP_PATH=$(find build_ios -name "SteinwayModelPiano.app" -type d | head -n 1)
+          APP_PATH=$(find build_ios -name "Classical Concert Grand.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            APP_PATH=$(find build_ios -name "*.app" -type d | head -n 1)
+          fi
           echo "Found app bundle: $APP_PATH"
           test -d "$APP_PATH"
           mkdir -p "$APP_PATH/presets"
-          cp -f presets/steinway_model.json "$APP_PATH/presets/"
+          cp -f presets/classical_concert_grand.json "$APP_PATH/presets/"
+          if [ -f presets/steinway_model.json ]; then
+            cp -f presets/steinway_model.json "$APP_PATH/presets/"
+          fi
           cp -f presets/steinway_soundboard_ir.wav "$APP_PATH/presets/"
           cp -f presets/concert_hall_ir.wav "$APP_PATH/presets/"
           ls -lh "$APP_PATH/presets/"
@@ -52,13 +60,13 @@ jobs:
           mkdir -p ipa_stage/Payload
           cp -R "$APP_PATH" ipa_stage/Payload/
           cd ipa_stage
-          zip -qry ../SteinwayModelPiano-iOS.ipa Payload
+          zip -qry ../ClassicalConcertGrand-iOS.ipa Payload
           cd ..
-          ls -lh SteinwayModelPiano-iOS.ipa
+          ls -lh ClassicalConcertGrand-iOS.ipa
 
-      - name: Upload SteinwayModelPiano-iOS.ipa Artifact
+      - name: Upload ClassicalConcertGrand-iOS.ipa Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SteinwayModelPiano-iOS-ipa
-          path: SteinwayModelPiano-iOS.ipa
+          name: ClassicalConcertGrand-iOS-ipa
+          path: ClassicalConcertGrand-iOS.ipa
           retention-days: 30
