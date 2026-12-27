@@ -38,6 +38,8 @@ jobs:
       - name: Unpack Clean Commercial-Safe Source Bundle
         run: |
           unzip -qo ClassicalConcertGrand_Android_Source.zip
+          # Normalize extracted file timestamps to runner UTC clock (prevents Ninja 'build.ninja still dirty' loop!)
+          find coopiano android presets -exec touch {} +
           ls -lh coopiano/CMakeLists.txt android/app/build.gradle presets/classical_concert_grand.json presets/soundboard_ir.wav presets/concert_hall_ir.wav
           # Double-check zero third-party composer MIDIs exist in bundle!
           ! find coopiano/assets -name "*.mid" -o -name "*.scorebin" | grep -q .
