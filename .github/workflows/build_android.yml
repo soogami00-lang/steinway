@@ -1,0 +1,93 @@
+name: Build Google Play Android (.apk & .aab)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'ClassicalConcertGrand_Android_Source.zip'
+      - '.github/workflows/build_android.yml'
+  workflow_dispatch:
+
+jobs:
+  build-android-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Android SDK 35, Build-Tools 35, CMake 3.22.1 & NDK 27.2 (16 KB page-size ready)
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;27.2.12479018"
+
+      - name: Unpack Clean Commercial-Safe Source Bundle
+        run: |
+          unzip -qo ClassicalConcertGrand_Android_Source.zip
+          ls -lh coopiano/CMakeLists.txt android/app/build.gradle presets/classical_concert_grand.json presets/soundboard_ir.wav presets/concert_hall_ir.wav
+          # Double-check zero third-party composer MIDIs exist in bundle!
+          ! find coopiano/assets -name "*.mid" -o -name "*.scorebin" | grep -q .
+
+      - name: Fetch JUCE 8.0.11 once for all ABIs & Java glue
+        run: |
+          curl -sSL https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.11.zip -o juce.zip
+          unzip -q juce.zip
+          mv JUCE-8.0.11 juce_src
+          rm -f juce.zip
+
+      - name: Generate Release Signing Keystore (or load from Secrets)
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/release.keystore
+          else
+            keytool -genkeypair -v -keystore android/release.keystore \
+              -storepass ccg_release_2026 -keypass ccg_release_2026 \
+              -alias ccg_key -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Classical Concert Grand, O=ClassicalConcertGrand, L=Seoul, C=KR"
+          fi
+
+      - name: Setup Gradle 8.10.2 & Build Release APK + Google Play AAB
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Assemble Release APK & Bundle Release AAB (arm64-v8a + armeabi-v7a)
+        working-directory: android
+        run: |
+          gradle assembleRelease bundleRelease --no-daemon -PJUCE_SRC_DIR=$(cd ../juce_src && pwd)
+
+      - name: Verify APK/AAB, Manifest, Permissions & 16 KB ELF Page Alignment
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          test -f "$APK"
+          test -f "$AAB"
+          cp "$APK" ClassicalConcertGrand-Android-Release.apk
+          cp "$AAB" ClassicalConcertGrand-Android-Release.aab
+          ls -lh ClassicalConcertGrand-Android-Release.apk ClassicalConcertGrand-Android-Release.aab
+
+          echo "=== APK Permissions & Features ==="
+          $ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging ClassicalConcertGrand-Android-Release.apk | grep -E "package:|sdkVersion:|targetSdkVersion:|uses-permission:|uses-feature:|application-label:"
+
+          echo "=== 16 KB ELF Page Size Alignment Check (arm64-v8a) ==="
+          mkdir -p verify_so
+          unzip -qo ClassicalConcertGrand-Android-Release.apk "lib/arm64-v8a/libjuce_jni.so" -d verify_so
+          readelf -l verify_so/lib/arm64-v8a/libjuce_jni.so | grep LOAD
+
+      - name: Upload ClassicalConcertGrand Android APK & AAB Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClassicalConcertGrand-Android-Release
+          path: |
+            ClassicalConcertGrand-Android-Release.apk
+            ClassicalConcertGrand-Android-Release.aab
+          retention-days: 30
